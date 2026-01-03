@@ -27,7 +27,12 @@ public class DuckDBTimestamp {
     }
 
     public DuckDBTimestamp(Timestamp sqlTimestamp) {
-        this.timeMicros = DuckDBTimestamp.RefLocalDateTime.until(sqlTimestamp.toLocalDateTime(), ChronoUnit.MICROS);
+        // Convert from epoch millis to epoch micros, preserving sub-millisecond precision
+        long epochMillis = sqlTimestamp.getTime();
+        int nanos = sqlTimestamp.getNanos();
+        // nanos includes the millis part, so we need micros from just the sub-millis portion
+        int microsFraction = (nanos / 1000) % 1000;
+        this.timeMicros = epochMillis * 1000 + microsFraction;
     }
 
     final static LocalDateTime RefLocalDateTime;
@@ -128,7 +133,17 @@ public class DuckDBTimestamp {
     }
 
     public Timestamp toSqlTimestamp() {
-        return Timestamp.valueOf(this.toLocalDateTime());
+        // Convert from epoch micros directly to Timestamp
+        long epochMillis = timeMicros / 1000;
+        int nanos = (int) ((timeMicros % 1000000) * 1000);
+        if (nanos < 0) {
+            // Handle negative timestamps (before epoch)
+            epochMillis -= 1;
+            nanos += 1000000000;
+        }
+        Timestamp ts = new Timestamp(epochMillis);
+        ts.setNanos(nanos);
+        return ts;
     }
 
     public LocalDateTime toLocalDateTime() {
@@ -136,11 +151,15 @@ public class DuckDBTimestamp {
     }
 
     public OffsetDateTime toOffsetDateTime() {
-        return OffsetDateTime.of(toLocalDateTime(), ZoneOffset.UTC);
+        Instant instant = Instant.ofEpochSecond(micros2seconds(timeMicros), nanosPartMicros(timeMicros));
+        return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
 
     public static long getMicroseconds(Timestamp sqlTimestamp) {
-        return DuckDBTimestamp.RefLocalDateTime.until(sqlTimestamp.toLocalDateTime(), ChronoUnit.MICROS);
+        long epochMillis = sqlTimestamp.getTime();
+        int nanos = sqlTimestamp.getNanos();
+        int microsFraction = (nanos / 1000) % 1000;
+        return epochMillis * 1000 + microsFraction;
     }
 
     public long getMicrosEpoch() {

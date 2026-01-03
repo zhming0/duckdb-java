@@ -581,4 +581,46 @@ public class TestTimestamp {
             TimeZone.setDefault(defaultTimeZone);
         }
     }
+
+    /**
+     * Test that DuckDBTimestamp correctly roundtrips java.sql.Timestamp
+     * regardless of the system timezone.
+     *
+     * This test verifies the fix for a bug where timestamps were incorrectly
+     * shifted by the timezone offset in non-UTC timezones. The bug was caused by:
+     * 1. Constructor using sqlTimestamp.toLocalDateTime() which interprets in
+     *    system timezone, then measuring micros as if it were UTC
+     * 2. toSqlTimestamp() using Timestamp.valueOf(LocalDateTime) which interprets
+     *    the LocalDateTime in system timezone
+     */
+    public static void test_timestamp_roundtrip_timezone_independence() throws Exception {
+        TimeZone originalTZ = TimeZone.getDefault();
+
+        try {
+            String[] timezones = {"UTC", "America/Los_Angeles", "Europe/Berlin", "Asia/Tokyo"};
+
+            for (String tzId : timezones) {
+                TimeZone.setDefault(TimeZone.getTimeZone(tzId));
+
+                // Test various timestamps
+                assertTimestampRoundtrip("1970-01-01 00:00:00");
+                assertTimestampRoundtrip("2021-07-29 21:13:11");
+                assertTimestampRoundtrip("2021-07-29 21:13:11.123456");
+                assertTimestampRoundtrip("1921-07-29 21:13:11");
+                assertTimestampRoundtrip("2024-01-01 12:00:00");
+            }
+        } finally {
+            TimeZone.setDefault(originalTZ);
+        }
+    }
+
+    private static void assertTimestampRoundtrip(String tsString) throws Exception {
+        Timestamp original = Timestamp.valueOf(tsString);
+        DuckDBTimestamp duckTs = new DuckDBTimestamp(original);
+        Timestamp roundtripped = duckTs.toSqlTimestamp();
+
+        assertEquals(original.getTime(), roundtripped.getTime());
+        assertEquals(original.getNanos(), roundtripped.getNanos());
+    }
+
 }
